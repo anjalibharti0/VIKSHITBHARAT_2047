@@ -56,7 +56,37 @@ from src.storage import (
     save_telemetry,
     update_alert_status,
 )
-from src.ui import PALETTE, STATUS_COLOR, apply_plotly_theme, inject_global_css, make_sparkline
+from src.ui import (
+    PALETTE,
+    SIDEBAR_LOGO_HTML,
+    STATUS_COLOR,
+    apply_plotly_theme,
+    inject_global_css,
+    render_kpi_grid,
+    render_panel_header,
+)
+
+
+def _svg_sparkline(values: list[float], color: str = "#06b6d4") -> str:
+    """Render a crisp zero-overhead inline SVG sparkline inside a sensor card."""
+    if len(values) < 2:
+        return ""
+    lo, hi = min(values), max(values)
+    span = (hi - lo) if hi > lo else 1.0
+    w, h = 120, 26
+    pts = [
+        f"{(i / (len(values) - 1)) * w:.1f},{h - 2 - ((v - lo) / span) * (h - 4):.1f}"
+        for i, v in enumerate(values)
+    ]
+    polyline = " ".join(pts)
+    area = f"0,{h} {polyline} {w},{h}"
+    return (
+        f'<svg viewBox="0 0 {w} {h}" width="100%" height="{h}" preserveAspectRatio="none" '
+        f'style="display:block;margin-top:0.32rem;">'
+        f'<polygon points="{area}" fill="{color}" fill-opacity="0.12"/>'
+        f'<polyline points="{polyline}" fill="none" stroke="{color}" stroke-width="1.9" '
+        f'stroke-linecap="round" stroke-linejoin="round"/></svg>'
+    )
 
 # ---------------------------------------------------------------------------
 # Page Setup & Styling
@@ -190,21 +220,9 @@ NAV_ITEMS = [
 ]
 
 with st.sidebar:
-    st.markdown(
-        """
-        <div style="padding:0.2rem 0 0.65rem 0;">
-          <div style="font-size:1.35rem;font-weight:800;letter-spacing:-0.02em;color:#ffffff;">
-            💧 JalRakshak AI
-          </div>
-          <div style="font-size:0.74rem;color:#9fc6d6;letter-spacing:0.05em;text-transform:uppercase;margin-top:0.1rem;">
-            Viksit Bharat @2047 • Eastern India
-          </div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+    st.markdown(SIDEBAR_LOGO_HTML, unsafe_allow_html=True)
 
-    active_page = st.radio("Workspace", NAV_ITEMS, index=0)
+    active_page = st.radio("Navigation", NAV_ITEMS, index=0)
     st.divider()
 
     all_states = sorted(CLUSTERS["state"].unique().tolist())
@@ -230,7 +248,14 @@ with st.sidebar:
     ].iloc[0]
 
     st.divider()
-    st.caption("Eastern India Industrial Water Intelligence Platform • Simulated demo feed + real CSV upload.")
+    st.markdown(
+        '<div class="sb-footer-pill">'
+        "<strong>Eastern India Coverage</strong><br>"
+        "Jharkhand • Odisha • West Bengal<br>"
+        "Simulated feed + CSV upload ready"
+        "</div>",
+        unsafe_allow_html=True,
+    )
 
 # Active snapshot
 telemetry_all = st.session_state.telemetry
@@ -260,16 +285,17 @@ st.markdown(
     f"""
     <div class="cmd-bar">
       <div>
+        <div class="cmd-eyebrow">JalRakshak Intelligence Platform &bull; {focus_cluster['river_basin']} Basin</div>
         <div class="cmd-title">{active_page}</div>
         <div class="cmd-sub">
-          {focus_cluster['cluster']} ({focus_cluster['state']} • {focus_cluster['sector']} • {focus_cluster['river_basin']} Basin)
-          &nbsp;|&nbsp; Last telemetry sync: {last_ts_str}
+          {focus_cluster['cluster']} ({focus_cluster['state']} • {focus_cluster['sector']})
+          &nbsp;|&nbsp; Telemetry Sync: {last_ts_str}
         </div>
       </div>
       <div class="cmd-chips">
-        <span class="chip chip-live"><span class="dot"></span> SQLite Connected</span>
-        <span class="chip {alert_chip_cls}"><span class="dot"></span> {open_alerts_total} Open Alerts</span>
-        <span class="chip chip-demo">Demo Simulation Mode</span>
+        <span class="chip chip-live"><span class="pulse-dot"></span> SQLite Live</span>
+        <span class="chip {alert_chip_cls}"><span class="pulse-dot"></span> {open_alerts_total} Open Alerts</span>
+        <span class="chip chip-demo">Demo Simulation</span>
       </div>
     </div>
     """,
@@ -294,18 +320,20 @@ if active_page == "Command Center":
     total_nodes = int(filtered_clusters["sensors_total"].sum())
     avg_stress = float(filtered_clusters["water_stress"].mean())
 
-    k1, k2, k3, k4, k5 = st.columns(5)
-    k1.metric("Daily Water Demand", f"{total_demand:,.0f} m³", f"{len(filtered_clusters)} active clusters")
-    k2.metric("Recycled Share", f"{avg_recycled_share:.1f}%", f"{internal_recycled:,.0f} m³/day reused")
-    k3.metric("Live Cluster Status", f"{alert_clusters_cnt} Alert / {watch_clusters_cnt} Watch", "Real-time check", delta_color="inverse")
-    k4.metric("IoT Telemetry Nodes", f"{online_nodes} / {total_nodes}", f"{online_nodes/total_nodes:.0%} online")
-    k5.metric("Avg Water Stress", f"{avg_stress:.0f} / 100", "Demo risk index")
+    render_kpi_grid(
+        [
+            {"label": "Daily Water Demand", "value": f"{total_demand:,.0f}", "unit": "m³", "sub": f"{len(filtered_clusters)} active clusters", "accent": "cyan"},
+            {"label": "Recycled Share", "value": f"{avg_recycled_share:.1f}%", "sub": f"{internal_recycled:,.0f} m³/day reused", "accent": "emerald", "sub_class": "good"},
+            {"label": "Live Cluster Status", "value": f"{alert_clusters_cnt} / {watch_clusters_cnt}", "unit": "Alt / Wtc", "sub": "Alert / Watch nodes", "accent": "crimson" if alert_clusters_cnt > 0 else "emerald", "sub_class": "bad" if alert_clusters_cnt > 0 else "good"},
+            {"label": "IoT Nodes Online", "value": f"{online_nodes} / {total_nodes}", "sub": f"{online_nodes/total_nodes:.0%} telemetry uptime", "accent": "cyan", "sub_class": "good"},
+            {"label": "Avg Water Stress", "value": f"{avg_stress:.0f}", "unit": "/ 100", "sub": "Regional demo index", "accent": "amber" if avg_stress >= 65 else "emerald", "sub_class": "warn" if avg_stress >= 65 else "good"},
+        ]
+    )
 
-    st.markdown("")
-    col_map, col_quad = st.columns([1.22, 1.0], gap="medium")
+    col_map, col_quad = st.columns([1.45, 1.0], gap="medium")
 
     with col_map:
-        st.markdown("##### Eastern India Industrial Water Monitoring Network")
+        render_panel_header("Eastern India Industrial Water Network", "GIS • Live Status")
         fig_map = px.scatter_geo(
             latest_filtered,
             lat="lat",
@@ -326,36 +354,44 @@ if active_page == "Command Center":
                 "lon": False,
             },
             color_discrete_map=STATUS_COLOR,
-            size_max=28,
+            size_max=30,
             scope="asia",
         )
         fig_map.update_geos(
-            center=dict(lat=22.4, lon=86.25),
-            lataxis_range=[19.4, 25.2],
-            lonaxis_range=[83.0, 89.4],
+            center=dict(lat=22.35, lon=86.35),
+            lataxis_range=[19.2, 25.4],
+            lonaxis_range=[82.9, 89.7],
             showcountries=True,
-            countrycolor="#b9c9d4",
+            countrycolor="#94a3b8",
             showland=True,
-            landcolor="#edf3f6",
+            landcolor="#edf4f8",
             showocean=True,
-            oceancolor="#d2e7f0",
+            oceancolor="#cfe6f2",
             showlakes=True,
-            lakecolor="#c3dfec",
+            lakecolor="#bddceb",
             showrivers=True,
-            rivercolor="#8abfd8",
+            rivercolor="#6db0d2",
             fitbounds=False,
         )
         fig_map.update_layout(
-            height=355,
-            margin=dict(l=0, r=0, t=4, b=0),
+            height=420,
+            margin=dict(l=0, r=0, t=0, b=0),
             paper_bgcolor="#ffffff",
-            legend=dict(orientation="h", yanchor="bottom", y=0.01, x=0.01, bgcolor="rgba(255,255,255,0.85)"),
+            legend=dict(
+                orientation="h",
+                yanchor="bottom",
+                y=0.02,
+                x=0.02,
+                bgcolor="rgba(255,255,255,0.92)",
+                bordercolor="#d7e3eb",
+                borderwidth=1,
+            ),
             legend_title_text="",
         )
         st.plotly_chart(fig_map, use_container_width=True)
 
     with col_quad:
-        st.markdown("##### Priority Matrix: Water Stress vs Recovery Rate")
+        render_panel_header("Priority Matrix: Stress vs Recovery", "Decision Quadrant")
         fig_q = px.scatter(
             latest_filtered,
             x="recovery_pct",
@@ -365,28 +401,28 @@ if active_page == "Command Center":
             text="cluster",
             color_discrete_map={
                 "Steel": PALETTE["ocean"],
-                "Coal": "#3c5468",
+                "Coal": "#334155",
                 "Thermal Power": PALETTE["teal"],
             },
-            size_max=28,
+            size_max=26,
         )
         fig_q.add_hline(y=70, line_dash="dash", line_color=PALETTE["crimson"], opacity=0.55)
         fig_q.add_vline(x=70, line_dash="dash", line_color=PALETTE["emerald"], opacity=0.55)
-        fig_q.add_annotation(x=60, y=83, text="PRIORITY ZONE", showarrow=False, font=dict(color=PALETTE["crimson"], size=10, weight="bold"))
+        fig_q.add_annotation(x=61, y=84, text="PRIORITY ZONE", showarrow=False, font=dict(color=PALETTE["crimson"], size=10))
         fig_q.update_traces(textposition="top center", textfont=dict(size=10))
-        apply_plotly_theme(fig_q, height=355)
+        apply_plotly_theme(fig_q, height=420)
         fig_q.update_layout(
             xaxis_title="Wastewater Recovery (%)",
             yaxis_title="Water Stress Score (0–100)",
-            legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0),
-            margin=dict(l=12, r=12, t=28, b=12),
+            paper_bgcolor="#ffffff",
+            legend=dict(orientation="h", yanchor="bottom", y=1.01, x=0),
+            margin=dict(l=14, r=14, t=34, b=16),
         )
         st.plotly_chart(fig_q, use_container_width=True)
 
-    st.markdown("")
     c_arch, c_nov = st.columns([0.95, 1.25], gap="medium")
     with c_arch:
-        st.markdown("##### End-to-End Platform Architecture")
+        render_panel_header("End-to-End Platform Architecture", "AI + IoT")
         st.markdown(
             """
             <div class="card">
@@ -395,14 +431,14 @@ if active_page == "Command Center":
               <div class="arch-box arch-iot"><strong>IoT Sensors &amp; Industrial Data</strong><br>pH &bull; Turbidity &bull; Flow &bull; Temperature &bull; EC &bull; COD/TDS</div>
               <div class="arch-arrow">⬇</div>
               <div class="arch-box arch-core">
-                <strong style="font-size:0.95rem;">JalRakshak AI Core</strong><br>
-                <span style="font-size:0.79rem;opacity:0.92;">
+                <strong style="font-size:0.93rem;">JalRakshak AI Core</strong><br>
+                <span style="font-size:0.78rem;opacity:0.92;">
                   Isolation Forest &amp; Random Forest &bull; Ridge Demand Forecasting<br>
                   Treatment &amp; Reuse Engine &bull; HiGHS LP Water Balance Optimiser
                 </span>
               </div>
               <div class="arch-arrow">⬇</div>
-              <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:0.35rem;margin-top:0.15rem;">
+              <div class="arch-out-grid">
                 <div class="arch-box arch-out"><strong>Pollution</strong><br>early warning</div>
                 <div class="arch-box arch-out"><strong>Wastewater</strong><br>recycling</div>
                 <div class="arch-box arch-out"><strong>Freshwater</strong><br>conservation</div>
@@ -415,7 +451,7 @@ if active_page == "Command Center":
         )
 
     with c_nov:
-        st.markdown("##### Novelty: Moving Beyond CPCB OCEMS & RTDMS")
+        render_panel_header("Novelty: Beyond CPCB OCEMS & RTDMS", "National Differentiator")
         novelty_df = pd.DataFrame(
             [
                 {"Conventional (OCEMS / RTDMS)": "Measures existing pollution levels", "JalRakshak AI (Proposed)": "Forecasts potential pollution excursions ahead of time"},
@@ -427,7 +463,7 @@ if active_page == "Command Center":
         )
         st.dataframe(novelty_df, hide_index=True, use_container_width=True)
 
-        st.markdown("##### Five Integrated Modules")
+        render_panel_header("Five Integrated Modules", "CSE Stack")
         modules_df = pd.DataFrame(
             [
                 {"Module": "Real-time monitoring", "Function": "Water quality & consumption", "Technology": "IoT, cloud, SQLite"},
@@ -496,7 +532,7 @@ elif active_page == "Live IoT Telemetry":
             unsafe_allow_html=True,
         )
 
-        # 7 Sleek Sensor Tiles with mini sparklines
+        # 7 Responsive SCADA Sensor Tiles with crisp inline SVG sparklines
         sensor_specs = [
             ("pH", "", f"{cur['pH']:.2f}", f"{cur['pH']-prv['pH']:+.2f}", cur["pH"] < 6.0 or cur["pH"] > 9.0, cur["pH"] < 6.5 or cur["pH"] > 8.5),
             ("Turbidity", "NTU", f"{cur['Turbidity']:.1f}", f"{cur['Turbidity']-prv['Turbidity']:+.1f}", cur["Turbidity"] > 25, cur["Turbidity"] > 18),
@@ -506,28 +542,25 @@ elif active_page == "Live IoT Telemetry":
             ("COD", "mg/L", f"{cur['COD']:.0f}", f"{cur['COD']-prv['COD']:+.0f}", cur["COD"] > 250, cur["COD"] > 200),
             ("TDS", "mg/L", f"{cur['TDS']:,.0f}", f"{cur['TDS']-prv['TDS']:+.0f}", cur["TDS"] > 2100, cur["TDS"] > 1500),
         ]
-        cols = st.columns(7)
-        for col, (name, unit, val_str, d_str, is_alert, is_watch) in zip(cols, sensor_specs):
+        tiles_html = []
+        for name, unit, val_str, d_str, is_alert, is_watch in sensor_specs:
             tile_cls = "alert" if is_alert else ("watch" if is_watch else "")
-            line_col = PALETTE["crimson"] if is_alert else (PALETTE["amber"] if is_watch else PALETTE["ocean"])
-            with col:
-                st.markdown(
-                    f"""
-                    <div class="sensor-tile {tile_cls}">
-                      <div class="sensor-label">{name}</div>
-                      <div class="sensor-val">{val_str} <span style="font-size:0.72rem;font-weight:500;color:#667d8d;">{unit}</span></div>
-                      <div class="sensor-delta">Δ {d_str} vs prev hr</div>
-                    </div>
-                    """,
-                    unsafe_allow_html=True,
-                )
-                spark_vals = cluster_hist[name].tail(16).tolist()
-                st.plotly_chart(
-                    make_sparkline(spark_vals, color=line_col, height=44),
-                    use_container_width=True,
-                    config={"displayModeBar": False},
-                    key=f"spark_{name}_{st.session_state.tick_count}",
-                )
+            line_col = PALETTE["crimson"] if is_alert else (PALETTE["amber"] if is_watch else PALETTE["cyan"])
+            spark_svg = _svg_sparkline(cluster_hist[name].tail(16).tolist(), color=line_col)
+            tiles_html.append(
+                f"""
+                <div class="sensor-tile {tile_cls}">
+                  <div class="sensor-head">
+                    <span class="sensor-label">{name}</span>
+                    <span class="sensor-state-dot"></span>
+                  </div>
+                  <div class="sensor-val">{val_str} <span class="sensor-unit">{unit}</span></div>
+                  <div class="sensor-delta">Δ {d_str} vs prev hr</div>
+                  {spark_svg}
+                </div>
+                """
+            )
+        st.markdown(f'<div class="sensor-grid">{"".join(tiles_html)}</div>', unsafe_allow_html=True)
 
         # Detailed time-series chart
         ch1, ch2 = st.columns([1.45, 1.0], gap="medium")
@@ -809,11 +842,14 @@ elif active_page == "Demand Forecasting":
         waste_pct=float(focus_cluster["waste_pct"]),
     )
 
-    m1, m2, m3, m4 = st.columns(4)
-    m1.metric("Avg Forecast Demand", f"{dm['avg_total']:,.0f} m³/d", f"{prod_change:+d}% output")
-    m2.metric("Projected Freshwater", f"{dm['avg_fresh']:,.0f} m³/d", f"-{dm['freshwater_saving_pct']:.1f}% offset")
-    m3.metric("Projected Recycled", f"{dm['avg_recycled']:,.0f} m³/d", f"{target_recovery}% recovery")
-    m4.metric("Holdout Accuracy (MAPE)", f"{dm['mape']:.2f}%", f"MAE {dm['mae']:.0f} • RMSE {dm['rmse']:.0f}")
+    render_kpi_grid(
+        [
+            {"label": "Avg Forecast Demand", "value": f"{dm['avg_total']:,.0f}", "unit": "m³/d", "sub": f"{prod_change:+d}% output scenario", "accent": "cyan"},
+            {"label": "Projected Freshwater", "value": f"{dm['avg_fresh']:,.0f}", "unit": "m³/d", "sub": f"-{dm['freshwater_saving_pct']:.1f}% recycled offset", "accent": "emerald", "sub_class": "good"},
+            {"label": "Projected Recycled", "value": f"{dm['avg_recycled']:,.0f}", "unit": "m³/d", "sub": f"{target_recovery}% recovery target", "accent": "emerald", "sub_class": "good"},
+            {"label": "Holdout Accuracy", "value": f"{dm['mape']:.2f}%", "unit": "MAPE", "sub": f"MAE {dm['mae']:.0f} • RMSE {dm['rmse']:.0f} m³", "accent": "cyan"},
+        ]
+    )
 
     fc_df = dm["forecast_df"]
     recent = get_demand_history_cached(focus_cluster["cluster_id"]).tail(90)
@@ -902,11 +938,14 @@ elif active_page == "Treatment & Reuse":
 
     recycled = calc_demand * calc_waste / 100.0 * calc_recov / 100.0
     fresh = calc_demand - recycled
-    rm1, rm2, rm3, rm4 = st.columns(4)
-    rm1.metric("Freshwater Needed", f"{fresh:,.0f} m³/day")
-    rm2.metric("Recycled Water", f"{recycled:,.0f} m³/day", f"{recycled/calc_demand:.1%} offset")
-    rm3.metric("Annual Freshwater Saved", f"{recycled*365/1000:,.1f} ML/yr")
-    rm4.metric("Est. Annual Saving", f"₹ {recycled*365*tariff/100000:,.1f} L/yr", "Illustrative")
+    render_kpi_grid(
+        [
+            {"label": "Freshwater Needed", "value": f"{fresh:,.0f}", "unit": "m³/d", "sub": "After on-site recycling", "accent": "cyan"},
+            {"label": "Recycled Water", "value": f"{recycled:,.0f}", "unit": "m³/d", "sub": f"{recycled/calc_demand:.1%} demand offset", "accent": "emerald", "sub_class": "good"},
+            {"label": "Annual Freshwater Saved", "value": f"{recycled*365/1000:,.1f}", "unit": "ML/yr", "sub": "365-day operation", "accent": "emerald", "sub_class": "good"},
+            {"label": "Est. Annual Cost Saving", "value": f"₹ {recycled*365*tariff/100000:,.1f}", "unit": "L/yr", "sub": "Illustrative tariff basis", "accent": "amber"},
+        ]
+    )
 
     fig_rec = go.Figure()
     fig_rec.add_trace(go.Bar(x=["Without Recycling", "With Recycling"], y=[calc_demand, fresh], name="Freshwater", marker_color=PALETTE["ocean"]))
@@ -928,11 +967,14 @@ elif active_page == "Water Balance Optimiser":
 
     opt = optimize_water_balance(focus_cluster["sector"], float(opt_demand), float(ro_cap), float(etp_cap), float(rain_cap))
 
-    om1, om2, om3, om4 = st.columns(4)
-    om1.metric("Baseline Freshwater", f"{opt['baseline_fresh']:,.0f} m³/d", "Ad-hoc 22% reuse")
-    om2.metric("Optimised Freshwater", f"{opt['opt_fresh']:,.0f} m³/d", f"-{opt['fresh_saved_m3']:,.0f} m³/d")
-    om3.metric("Freshwater Reduction", f"{opt['fresh_saved_pct']:.1f}%", "HiGHS LP optimal")
-    om4.metric("Annual Savings", f"{opt['annual_saved_ml']:,.1f} ML/yr", "365-day basis")
+    render_kpi_grid(
+        [
+            {"label": "Baseline Freshwater", "value": f"{opt['baseline_fresh']:,.0f}", "unit": "m³/d", "sub": "Ad-hoc 22% reuse", "accent": "amber"},
+            {"label": "Optimised Freshwater", "value": f"{opt['opt_fresh']:,.0f}", "unit": "m³/d", "sub": f"-{opt['fresh_saved_m3']:,.0f} m³/d vs baseline", "accent": "emerald", "sub_class": "good"},
+            {"label": "Freshwater Reduction", "value": f"{opt['fresh_saved_pct']:.1f}%", "sub": "HiGHS LP optimal", "accent": "cyan", "sub_class": "good"},
+            {"label": "Annual Savings", "value": f"{opt['annual_saved_ml']:,.1f}", "unit": "ML/yr", "sub": "365-day basis", "accent": "emerald", "sub_class": "good"},
+        ]
+    )
 
     st.markdown("##### Optimised Water Flow Allocation (Interactive Sankey)")
     nodes = WATER_SOURCES + WATER_SINKS
@@ -1000,11 +1042,14 @@ elif active_page == "Damodar Basin Pilot":
     )
     dam = compute_damodar_coordination(CLUSTERS, exchange_pct=float(exchange_pct))
 
-    d1, d2, d3, d4 = st.columns(4)
-    d1.metric("Damodar Pilot Demand", f"{dam['total_demand']:,.0f} m³/d", "JH & WB • 4 clusters")
-    d2.metric("Internal Reuse Potential", f"{dam['total_treated_internal']:,.0f} m³/d", "On-site ETP/RO")
-    d3.metric("Cross-Cluster Exchange", f"{dam['shared_m3']:,.0f} m³/d", f"{dam['annual_saved_ml']:,.1f} ML/yr offset")
-    d4.metric("Total Circular Impact", f"{dam['combined_annual_ml']:,.1f} ML/yr", "Internal + shared")
+    render_kpi_grid(
+        [
+            {"label": "Damodar Pilot Demand", "value": f"{dam['total_demand']:,.0f}", "unit": "m³/d", "sub": "JH & WB • 4 clusters", "accent": "cyan"},
+            {"label": "Internal Reuse Cap.", "value": f"{dam['total_treated_internal']:,.0f}", "unit": "m³/d", "sub": "On-site ETP / RO", "accent": "emerald", "sub_class": "good"},
+            {"label": "Cross-Cluster Exchange", "value": f"{dam['shared_m3']:,.0f}", "unit": "m³/d", "sub": f"{dam['annual_saved_ml']:,.1f} ML/yr offset", "accent": "cyan", "sub_class": "good"},
+            {"label": "Total Circular Impact", "value": f"{dam['combined_annual_ml']:,.1f}", "unit": "ML/yr", "sub": "Internal + shared", "accent": "emerald", "sub_class": "good"},
+        ]
+    )
 
     cm, ct = st.columns([1.15, 1.15], gap="medium")
     with cm:
