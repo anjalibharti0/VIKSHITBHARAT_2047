@@ -548,17 +548,15 @@ elif active_page == "Live IoT Telemetry":
             line_col = PALETTE["crimson"] if is_alert else (PALETTE["amber"] if is_watch else PALETTE["cyan"])
             spark_svg = _svg_sparkline(cluster_hist[name].tail(16).tolist(), color=line_col)
             tiles_html.append(
-                f"""
-                <div class="sensor-tile {tile_cls}">
-                  <div class="sensor-head">
-                    <span class="sensor-label">{name}</span>
-                    <span class="sensor-state-dot"></span>
-                  </div>
-                  <div class="sensor-val">{val_str} <span class="sensor-unit">{unit}</span></div>
-                  <div class="sensor-delta">Δ {d_str} vs prev hr</div>
-                  {spark_svg}
-                </div>
-                """
+                f'<div class="sensor-tile {tile_cls}">'
+                f'<div class="sensor-head">'
+                f'<span class="sensor-label">{name}</span>'
+                '<span class="sensor-state-dot"></span>'
+                "</div>"
+                f'<div class="sensor-val">{val_str} <span class="sensor-unit">{unit}</span></div>'
+                f'<div class="sensor-delta">Δ {d_str} vs prev hr</div>'
+                f"{spark_svg}"
+                "</div>"
             )
         st.markdown(f'<div class="sensor-grid">{"".join(tiles_html)}</div>', unsafe_allow_html=True)
 

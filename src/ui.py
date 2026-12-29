@@ -604,13 +604,11 @@ def render_kpi_grid(cards: list[dict[str, str]]) -> None:
         sub_cls = c.get("sub_class", "")
         unit_html = f'<span class="kpi-unit">{c["unit"]}</span>' if c.get("unit") else ""
         items.append(
-            f"""
-            <div class="kpi-card {accent}">
-              <div class="kpi-label">{c['label']}</div>
-              <div class="kpi-value">{c['value']}{unit_html}</div>
-              <div class="kpi-sub {sub_cls}">{c.get('sub', '')}</div>
-            </div>
-            """
+            f'<div class="kpi-card {accent}">'
+            f'<div class="kpi-label">{c["label"]}</div>'
+            f'<div class="kpi-value">{c["value"]}{unit_html}</div>'
+            f'<div class="kpi-sub {sub_cls}">{c.get("sub", "")}</div>'
+            "</div>"
         )
     st.markdown(f'<div class="kpi-grid">{"".join(items)}</div>', unsafe_allow_html=True)
 
